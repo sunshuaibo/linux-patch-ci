@@ -1,0 +1,43 @@
+name: build-f_uac2
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential flex bison libssl-dev libelf-dev bc git
+
+      - name: Shallow clone linux
+        run: git clone --depth=1 https://github.com/torvalds/linux.git linux
+
+      - name: Apply patch
+        run: |
+          cd linux
+          git apply --check ../patches/0001-f_uac2-error-paths.patch
+          git apply ../patches/0001-f_uac2-error-paths.patch
+          git diff --stat
+
+      - name: Configure
+        run: cd linux && make defconfig
+
+      - name: Build f_uac2.o
+        run: |
+          cd linux
+          make -j"$(nproc)" W=1 drivers/usb/gadget/function/f_uac2.o 2>&1 | tee /tmp/build.log
+          test -f drivers/usb/gadget/function/f_uac2.o && echo "OBJECT BUILD OK"
+
+      - name: Show warnings
+        if: always()
+        run: |
+          echo "--- warnings/errors in f_uac2 ---"
+          grep -iE "f_uac2.*(warning|error)" /tmp/build.log || echo "none"
